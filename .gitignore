@@ -1,0 +1,22 @@
+# Local configuration containing private Google Spreadsheet IDs
+config.json
+
+# Environment & credentials
+.env
+.env.*
+*.pem
+*.key
+*credentials*.json
+*token*.json
+
+# Logs & temporary files
+*.log
+*.tmp
+*.bak
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
