@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark" />
   <meta name="theme-color" content="#0b1116" />
   <title>SNS Agro — Real-Time Overall &amp; Payroll Dashboard</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
@@ -52,6 +52,15 @@
             <path d="M16.5 3.5v3.2h-3.2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <span>Sync Now</span>
+        </button>
+
+        <button id="btn-source" class="btn btn-ghost" type="button" title="Configure live Google Sheets data source">
+          <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+            <ellipse cx="10" cy="5" rx="6.5" ry="2.5"/>
+            <path d="M3.5 5v5c0 1.38 2.91 2.5 6.5 2.5s6.5-1.12 6.5-2.5V5"/>
+            <path d="M3.5 10v5c0 1.38 2.91 2.5 6.5 2.5s6.5-1.12 6.5-2.5v-5"/>
+          </svg>
+          <span>Data Source</span>
         </button>
 
         <button id="btn-print" class="btn btn-ghost" type="button" title="Print current report">
@@ -108,6 +117,14 @@
       </div>
     </div>
   </section>
+
+  <!-- Demo / Setup Banner (shown in Demo mode on GitHub Pages) -->
+  <div id="demo-banner" class="demo-banner hidden" role="status">
+    <div class="demo-banner-text">
+      <strong>Demo Preview Mode</strong> &mdash; Showing sample data because your Google Sheets are private. Connect your live sheets in your browser (stored locally, never uploaded to GitHub) for real-time updates.
+    </div>
+    <button id="btn-banner-connect" class="btn btn-primary btn-sm" type="button">Connect Live Sheets</button>
+  </div>
 
   <!-- Error Banner (shown only if sync fails) -->
   <div id="error-banner" class="error-banner hidden" role="alert"></div>
@@ -428,6 +445,88 @@
     <div id="drawer-body" class="drawer-body"></div>
   </aside>
 
-  <script src="/app.js"></script>
+  <!-- Data Source Modal (GitHub Pages / Cloud & Local Sync) -->
+  <div id="source-modal-backdrop" class="modal-backdrop hidden" aria-hidden="true"></div>
+  <div id="source-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="source-modal-title">
+    <div class="modal-head">
+      <div>
+        <div class="eyebrow">Live Google Sheets Connection</div>
+        <h3 id="source-modal-title">Data Source Settings</h3>
+        <p class="card-sub">Settings are saved only in this browser&rsquo;s <code>localStorage</code> &mdash; never committed to GitHub.</p>
+      </div>
+      <button id="source-modal-close" class="icon-btn" type="button" aria-label="Close settings">&times;</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="mode-tabs" id="source-mode-tabs" role="tablist">
+        <button type="button" class="mode-tab is-active" data-mode="apps-script">Apps Script (Private)</button>
+        <button type="button" class="mode-tab" data-mode="gviz">Direct Sheets (Shared)</button>
+        <button type="button" class="mode-tab" data-mode="local">Local Server</button>
+        <button type="button" class="mode-tab" data-mode="demo">Demo Data</button>
+      </div>
+
+      <!-- Mode: Apps Script -->
+      <div class="mode-panel" data-mode-panel="apps-script">
+        <div class="helper-box">
+          <strong>Recommended for Private Sheets:</strong> Deploy <code>apps-script/Code.gs</code> as a Google Apps Script Web App under your Google account so your 3 spreadsheets stay 100% private while syncing live to GitHub Pages.
+        </div>
+        <label class="field-group">
+          <span class="field-label">Apps Script Web App URL</span>
+          <input id="input-apps-script-url" class="field-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" />
+        </label>
+        <label class="field-group">
+          <span class="field-label">Optional Access Key (if set in Code.gs)</span>
+          <input id="input-apps-script-key" class="field-input" type="password" placeholder="Leave blank if not using an access key" autocomplete="off" />
+        </label>
+      </div>
+
+      <!-- Mode: Direct Sheets (gviz) -->
+      <div class="mode-panel hidden" data-mode-panel="gviz">
+        <div class="helper-box helper-warn">
+          <strong>Direct Browser Read:</strong> Reads Google Sheets directly from your browser via Google&rsquo;s visualization endpoint. Requires each spreadsheet&rsquo;s sharing to be set to <em>Anyone with the link &rarr; Viewer</em>. Paste full URLs or Spreadsheet IDs below.
+        </div>
+        <label class="field-group">
+          <span class="field-label">Completed Jom Entry (Sheet URL or ID)</span>
+          <input id="input-gviz-entries" class="field-input" type="text" placeholder="Spreadsheet URL or ID" autocomplete="off" />
+        </label>
+        <label class="field-group">
+          <span class="field-label">Job Type (Sheet URL or ID)</span>
+          <input id="input-gviz-jobtypes" class="field-input" type="text" placeholder="Spreadsheet URL or ID" autocomplete="off" />
+        </label>
+        <label class="field-group">
+          <span class="field-label">Upah (Sheet URL or ID)</span>
+          <input id="input-gviz-upah" class="field-input" type="text" placeholder="Spreadsheet URL or ID" autocomplete="off" />
+        </label>
+        <label class="field-group">
+          <span class="field-label">Sheet Tab Name</span>
+          <input id="input-gviz-tab" class="field-input" type="text" value="Sheet1" placeholder="Sheet1" autocomplete="off" />
+        </label>
+      </div>
+
+      <!-- Mode: Local Server -->
+      <div class="mode-panel hidden" data-mode-panel="local">
+        <div class="helper-box">
+          Uses the bundled local server (<code>server.py</code> on macOS/Linux or <code>server.ps1</code> on Windows) running at <code>http://127.0.0.1:8765</code> with your authenticated <code>gsheets</code> CLI.
+        </div>
+      </div>
+
+      <!-- Mode: Demo -->
+      <div class="mode-panel hidden" data-mode-panel="demo">
+        <div class="helper-box">
+          Displays built-in sample plantation &amp; payroll records so you can explore the Dark Mode dashboard without connecting live Google Sheets.
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button id="source-btn-reset" class="btn btn-outline" type="button">Reset Saved</button>
+      <div style="display:flex;gap:8px;">
+        <button id="source-btn-cancel" class="btn btn-outline" type="button">Cancel</button>
+        <button id="source-btn-save" class="btn btn-primary" type="button">Save &amp; Connect</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
 </body>
 </html>

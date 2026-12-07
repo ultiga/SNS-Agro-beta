@@ -1,12 +1,71 @@
 (() => {
   "use strict";
 
+  const STORAGE_KEY = "sns_agro_source_config_v1";
+
+  function isLocalHost() {
+    const h = window.location.hostname;
+    return h === "127.0.0.1" || h === "localhost" || h === "[::1]";
+  }
+
+  function extractSheetId(input) {
+    const s = String(input || "").trim();
+    if (!s) return "";
+    const m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+    return m ? m[1] : s;
+  }
+
+  function loadSourceConfig() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlEndpoint = params.get("endpoint");
+      if (urlEndpoint) {
+        return {
+          mode: "apps-script",
+          appsScriptUrl: urlEndpoint.trim(),
+          appsScriptKey: (params.get("key") || "").trim(),
+          gvizEntriesId: "",
+          gvizJobTypesId: "",
+          gvizUpahId: "",
+          gvizTab: "Sheet1",
+          pollIntervalSeconds: 15
+        };
+      }
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.mode) return parsed;
+      }
+    } catch { }
+    return {
+      mode: isLocalHost() ? "local" : "demo",
+      appsScriptUrl: "",
+      appsScriptKey: "",
+      gvizEntriesId: "",
+      gvizJobTypesId: "",
+      gvizUpahId: "",
+      gvizTab: "Sheet1",
+      pollIntervalSeconds: 15
+    };
+  }
+
+  function saveSourceConfig(cfg) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+    } catch { }
+  }
+
+  const initialSource = loadSourceConfig();
+
   const state = {
+    sourceConfig: initialSource,
+    modalMode: initialSource.mode,
     rawPayload: null,
     version: 0,
+    lastHash: "",
     syncedAt: null,
     syncDurationMs: 0,
-    pollIntervalSeconds: 15,
+    pollIntervalSeconds: typeof initialSource.pollIntervalSeconds === "number" ? initialSource.pollIntervalSeconds : 15,
     status: "syncing",
     error: null,
     activeTab: "overall",
@@ -34,6 +93,14 @@
       return { iso: `${yyyy}-${mm}-${dd}`, month: `${yyyy}-${mm}` };
     }
     const str = String(val).trim();
+    // Google Visualization API date format: Date(2026,9,10) (0-indexed month)
+    const gvizMatch = str.match(/^Date\((\d{4}),\s*(\d{1,2}),\s*(\d{1,2})/);
+    if (gvizMatch) {
+      const yyyy = gvizMatch[1];
+      const mm = String(parseInt(gvizMatch[2], 10) + 1).padStart(2, "0");
+      const dd = gvizMatch[3].padStart(2, "0");
+      return { iso: `${yyyy}-${mm}-${dd}`, month: `${yyyy}-${mm}` };
+    }
     // YYYY-MM-DD or YYYY/MM/DD
     const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
     if (isoMatch) {
@@ -1434,13 +1501,17 @@
 
   function renderSheetLinks() {
     const meta = state.rawPayload && state.rawPayload.meta;
-    if (!meta) return;
+    const container = document.getElementById("sheet-links");
+    if (!meta || (!meta.completedEntriesId && !meta.jobTypesId && !meta.upahId)) {
+      container.innerHTML = `<span class="sheet-link" style="opacity:0.75;cursor:default;">Demo Sample Dataset</span>`;
+      return;
+    }
     const links = [
       { label: "Completed Jom Entry ↗", id: meta.completedEntriesId },
       { label: "Job Type ↗", id: meta.jobTypesId },
       { label: "Upah ↗", id: meta.upahId }
-    ];
-    document.getElementById("sheet-links").innerHTML = links.map(l =>
+    ].filter(l => Boolean(l.id));
+    container.innerHTML = links.map(l =>
       `<a class="sheet-link" href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(l.id)}/edit" target="_blank" rel="noopener">${l.label}</a>`
     ).join("");
   }
@@ -1450,31 +1521,41 @@
     const label = document.getElementById("live-label");
     const meta = document.getElementById("live-meta");
     const banner = document.getElementById("error-banner");
+    const demoBanner = document.getElementById("demo-banner");
 
-    pill.classList.remove("is-syncing", "is-paused", "is-error");
+    pill.classList.remove("is-syncing", "is-paused", "is-error", "is-demo");
 
-    if (state.status === "error") {
-      pill.classList.add("is-error");
-      label.textContent = "Sync Error";
-      meta.textContent = "";
-    } else if (state.status === "syncing") {
-      pill.classList.add("is-syncing");
-      label.textContent = "Syncing…";
-    } else if (state.pollIntervalSeconds === 0) {
-      pill.classList.add("is-paused");
-      label.textContent = "Paused";
+    if (state.sourceConfig.mode === "demo") {
+      pill.classList.add("is-demo");
+      label.textContent = "DEMO MODE";
+      meta.textContent = "• Sample preview";
+      if (demoBanner) demoBanner.classList.remove("hidden");
     } else {
-      label.textContent = "LIVE";
-    }
+      if (demoBanner) demoBanner.classList.add("hidden");
+      if (state.status === "error") {
+        pill.classList.add("is-error");
+        label.textContent = "Sync Error";
+        meta.textContent = "";
+      } else if (state.status === "syncing") {
+        pill.classList.add("is-syncing");
+        label.textContent = "Syncing…";
+      } else if (state.pollIntervalSeconds === 0) {
+        pill.classList.add("is-paused");
+        label.textContent = "Paused";
+      } else {
+        const modeTag = state.sourceConfig.mode === "local" ? "LIVE" : "LIVE CLOUD";
+        label.textContent = modeTag;
+      }
 
-    if (state.syncedAt) {
-      const dt = new Date(state.syncedAt);
-      const timeStr = Number.isNaN(dt.getTime()) ? state.syncedAt : dt.toLocaleTimeString();
-      meta.textContent = `• ${timeStr} (${state.syncDurationMs}ms) • v${state.version}`;
+      if (state.syncedAt && state.status !== "error") {
+        const dt = new Date(state.syncedAt);
+        const timeStr = Number.isNaN(dt.getTime()) ? state.syncedAt : dt.toLocaleTimeString();
+        meta.textContent = `• ${timeStr} (${state.syncDurationMs}ms) • v${state.version}`;
+      }
     }
 
     if (state.error) {
-      banner.textContent = `Google Sheets sync warning: ${state.error} (showing last cached snapshot)`;
+      banner.textContent = `Google Sheets sync warning: ${state.error}${state.parsed ? " (showing last cached snapshot)" : ""}`;
       banner.classList.remove("hidden");
     } else {
       banner.classList.add("hidden");
@@ -1544,12 +1625,225 @@
     }
   }
 
-  async function fetchLiveSnapshot() {
+  async function computeHashHex(text) {
     try {
-      const res = await fetch("/api/data", { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      applyPayload(data, false);
+      if (window.crypto && window.crypto.subtle) {
+        const buf = new TextEncoder().encode(text);
+        const digest = await window.crypto.subtle.digest("SHA-256", buf);
+        return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("");
+      }
+    } catch { }
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(16);
+  }
+
+  function buildDemoPayload() {
+    return {
+      version: 1,
+      syncedAt: new Date().toISOString(),
+      syncDurationMs: 1,
+      pollIntervalSeconds: state.pollIntervalSeconds,
+      status: "ok",
+      error: null,
+      meta: { completedEntriesId: "", jobTypesId: "", upahId: "" },
+      sheets: {
+        jobTypes: [
+          ["Job Type", "Unit", "Unit Price", "Cash Flow"],
+          ["Cop Buah", "Ton", 15.0, "In"],
+          ["Membaja 25kg/Bag", "Bag", 2.0, "In"],
+          ["Membaja 50kg/Bag", "Bag", 4.0, "In"],
+          ["Tolak Buah", "Ton", 19.5, "In"],
+          ["Cash Advance", "Cash", 1.0, "Out"],
+          ["Monthly Salary", "Cash", 1.0, "Out"],
+          ["Expenses", "Cash", 1.0, "Out"]
+        ],
+        upah: [
+          ["Job Type", "Unit", "Unit Price", "Cashflow"],
+          ["Cop Buah", "Ton", 50.0, "In"],
+          ["Membaja 25kg/Bag", "Bag", 1.7, "In"],
+          ["Membaja 50kg/Bag", "Bag", 3.4, "In"],
+          ["Tolak Buah", "Ton", 45.5, "In"],
+          ["Cash Advance", "Cash", 1.0, "Out"],
+          ["Monthly Salary", "Cash", 1.0, "Out"],
+          ["Expenses", "Cash", 1.0, "Out"]
+        ],
+        completedEntries: [
+          ["Bank account", "Entry Date and time", "Job complete date", "Job Type", "Quantity", "Unit", "Job Done By", "Remark"],
+          ["demo@example.com", "2026-10-04 18:10:00", "2026-10-04", "Cop Buah", 4.25, "Ton", "Ahmad Faizal", "Block A harvest"],
+          ["demo@example.com", "2026-10-06 17:45:00", "2026-10-06", "Tolak Buah", 4.25, "Ton", "Rizal Hakim", "Block A transport"],
+          ["demo@example.com", "2026-10-09 16:20:00", "2026-10-09", "Membaja 25kg/Bag", 120, "Bag", "Siti Nurhaliza", "NPK fertilizer"],
+          ["demo@example.com", "2026-10-12 19:00:00", "2026-10-12", "Cash Advance", 250, "Cash", "Ahmad Faizal", "Mid-month advance"],
+          ["demo@example.com", "2026-10-15 11:30:00", "2026-10-15", "Expenses", 320, "Cash", "SNS Agro", "Fuel & tools"],
+          ["demo@example.com", "2026-10-19 17:15:00", "2026-10-19", "Cop Buah", 5.60, "Ton", "Daniel Tan", "Block B harvest"],
+          ["demo@example.com", "2026-10-21 16:50:00", "2026-10-21", "Tolak Buah", 5.60, "Ton", "rizal hakim", "Block B transport"],
+          ["demo@example.com", "2026-11-05 18:05:00", "2026-11-05", "Cop Buah", 6.10, "Ton", "Ahmad Faizal", "Block C harvest"],
+          ["demo@example.com", "2026-11-07 17:40:00", "2026-11-07", "Tolak Buah", 6.10, "Ton", "Rizal Hakim", "Block C transport"],
+          ["demo@example.com", "2026-11-12 15:20:00", "2026-11-12", "Membaja 50kg/Bag", 85, "Bag", "Daniel Tan", "Organic mix"],
+          ["demo@example.com", "2026-11-18 14:10:00", "2026-11-18", "Cash Advance", 300, "Cash", "Rizal Hakim", "Advance"],
+          ["demo@example.com", "2026-11-24 10:05:00", "2026-11-24", "Expenses", 180, "Cash", "SNS Agro", "Machinery service"],
+          ["demo@example.com", "2026-12-03 17:30:00", "2026-12-03", "Cop Buah", 4.90, "Ton", "Daniel Tan", "Early Dec harvest"],
+          ["demo@example.com", "2026-12-04 16:15:00", "2026-12-04", "Tolak Buah", 4.90, "Ton", "Ahmad Faizal", "Early Dec transport"]
+        ]
+      }
+    };
+  }
+
+  let gvizSeq = 0;
+
+  function fetchGvizSheetJsonp(spreadsheetId, sheetName) {
+    return new Promise((resolve, reject) => {
+      const cbName = `__snsGvizCb_${Date.now()}_${++gvizSeq}`;
+      const script = document.createElement("script");
+      let settled = false;
+
+      const cleanup = () => {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        try { delete window[cbName]; } catch { window[cbName] = undefined; }
+      };
+
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(`Timed out reading sheet ${spreadsheetId}. Ensure sharing is set to "Anyone with the link → Viewer".`));
+      }, 20000);
+
+      window[cbName] = (resp) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        if (!resp || resp.status === "error" || !resp.table) {
+          const msg = resp && resp.errors && resp.errors[0] ? resp.errors[0].detailed_message || resp.errors[0].message : "Unable to read sheet";
+          reject(new Error(`${spreadsheetId}: ${msg}`));
+          return;
+        }
+        const cols = resp.table.cols || [];
+        const rows = resp.table.rows || [];
+        const header = cols.map(c => c.label || c.id || "");
+        const hasHeaderLabels = header.some(h => h && !/^[A-Z]+$/.test(h));
+        const out = [];
+        if (hasHeaderLabels) out.push(header);
+        for (const r of rows) {
+          const cells = (r && r.c) || [];
+          out.push(cells.map(cell => {
+            if (!cell || cell.v === null || cell.v === undefined) return "";
+            if (typeof cell.v === "string" && cell.v.startsWith("Date(")) return cell.v;
+            return cell.v;
+          }));
+        }
+        resolve(out);
+      };
+
+      const params = new URLSearchParams({
+        tqx: `out:json;responseHandler:${cbName}`,
+        sheet: sheetName || "Sheet1",
+        _: String(Date.now())
+      });
+      script.src = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/gviz/tq?${params.toString()}`;
+      script.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        reject(new Error(`Failed to load sheet ${spreadsheetId}. Check ID and link-sharing settings.`));
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  async function fetchFromAppsScript(cfg) {
+    const baseUrl = String(cfg.appsScriptUrl || "").trim();
+    if (!baseUrl) throw new Error("Apps Script Web App URL is not configured.");
+    const url = new URL(baseUrl);
+    if (cfg.appsScriptKey) url.searchParams.set("key", cfg.appsScriptKey);
+    url.searchParams.set("_t", String(Date.now()));
+
+    const t0 = performance.now();
+    const res = await fetch(url.toString(), { cache: "no-store" });
+    if (!res.ok) throw new Error(`Apps Script HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    if (!data.sheets) throw new Error("Apps Script response missing `sheets` object.");
+
+    const durationMs = Math.round(performance.now() - t0);
+    const hash = await computeHashHex(JSON.stringify(data.sheets));
+    const nextVersion = hash !== state.lastHash ? state.version + 1 : Math.max(1, state.version);
+    state.lastHash = hash;
+
+    return {
+      version: nextVersion,
+      hash,
+      syncedAt: data.syncedAt || new Date().toISOString(),
+      syncDurationMs: durationMs,
+      pollIntervalSeconds: state.pollIntervalSeconds,
+      status: "ok",
+      error: null,
+      meta: data.meta || { completedEntriesId: "", jobTypesId: "", upahId: "" },
+      sheets: data.sheets
+    };
+  }
+
+  async function fetchFromGviz(cfg) {
+    const entriesId = extractSheetId(cfg.gvizEntriesId);
+    const jobTypesId = extractSheetId(cfg.gvizJobTypesId);
+    const upahId = extractSheetId(cfg.gvizUpahId);
+    const tab = (cfg.gvizTab || "Sheet1").trim() || "Sheet1";
+
+    if (!entriesId || !jobTypesId || !upahId) {
+      throw new Error("Please enter all 3 Google Spreadsheet IDs or URLs in Data Source settings.");
+    }
+
+    const t0 = performance.now();
+    const [completedEntries, jobTypes, upah] = await Promise.all([
+      fetchGvizSheetJsonp(entriesId, tab),
+      fetchGvizSheetJsonp(jobTypesId, tab),
+      fetchGvizSheetJsonp(upahId, tab)
+    ]);
+    const durationMs = Math.round(performance.now() - t0);
+
+    const sheets = { completedEntries, jobTypes, upah };
+    const hash = await computeHashHex(JSON.stringify(sheets));
+    const nextVersion = hash !== state.lastHash ? state.version + 1 : Math.max(1, state.version);
+    state.lastHash = hash;
+
+    return {
+      version: nextVersion,
+      hash,
+      syncedAt: new Date().toISOString(),
+      syncDurationMs: durationMs,
+      pollIntervalSeconds: state.pollIntervalSeconds,
+      status: "ok",
+      error: null,
+      meta: { completedEntriesId: entriesId, jobTypesId, upahId },
+      sheets
+    };
+  }
+
+  async function fetchLiveSnapshot(isManualRefresh = false) {
+    const mode = state.sourceConfig.mode;
+    try {
+      let data;
+      if (mode === "demo") {
+        data = buildDemoPayload();
+      } else if (mode === "apps-script") {
+        data = await fetchFromAppsScript(state.sourceConfig);
+      } else if (mode === "gviz") {
+        data = await fetchFromGviz(state.sourceConfig);
+      } else {
+        const endpoint = isManualRefresh ? "/api/refresh" : "/api/data";
+        const res = await fetch(endpoint, {
+          method: isManualRefresh ? "POST" : "GET",
+          cache: "no-store"
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        data = await res.json();
+      }
+      applyPayload(data, isManualRefresh);
     } catch (err) {
       state.status = "error";
       state.error = err.message || String(err);
@@ -1563,27 +1857,103 @@
     state.status = "syncing";
     updateSyncIndicator();
     try {
-      const res = await fetch("/api/refresh", { method: "POST", cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      applyPayload(data, true);
-    } catch (err) {
-      state.status = "error";
-      state.error = err.message || String(err);
-      updateSyncIndicator();
+      await fetchLiveSnapshot(true);
     } finally {
       btn.disabled = false;
     }
   }
 
   function scheduleClientPolling() {
-    if (state.pollTimer) clearInterval(state.pollTimer);
-    // Poll backend cache every 4 seconds so UI reflects background sheet updates immediately
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+    const mode = state.sourceConfig.mode;
+    if (mode === "demo") return;
+
+    if (mode === "local") {
+      // Poll local backend cache every 4 seconds so UI reflects background sheet updates immediately
+      state.pollTimer = setInterval(() => {
+        if (document.visibilityState === "visible") {
+          fetchLiveSnapshot(false);
+        }
+      }, 4000);
+      return;
+    }
+
+    // Cloud modes (apps-script / gviz) poll directly at pollIntervalSeconds
+    const sec = state.pollIntervalSeconds;
+    if (sec <= 0) return;
     state.pollTimer = setInterval(() => {
       if (document.visibilityState === "visible") {
-        fetchLiveSnapshot();
+        fetchLiveSnapshot(false);
       }
-    }, 4000);
+    }, Math.max(5, sec) * 1000);
+  }
+
+  // ==================== DATA SOURCE MODAL ====================
+
+  function setModalMode(mode) {
+    state.modalMode = mode;
+    document.querySelectorAll("#source-mode-tabs .mode-tab").forEach(btn => {
+      btn.classList.toggle("is-active", btn.getAttribute("data-mode") === mode);
+    });
+    document.querySelectorAll(".mode-panel[data-mode-panel]").forEach(panel => {
+      panel.classList.toggle("hidden", panel.getAttribute("data-mode-panel") !== mode);
+    });
+  }
+
+  function openSourceModal() {
+    const cfg = state.sourceConfig;
+    document.getElementById("input-apps-script-url").value = cfg.appsScriptUrl || "";
+    document.getElementById("input-apps-script-key").value = cfg.appsScriptKey || "";
+    document.getElementById("input-gviz-entries").value = cfg.gvizEntriesId || "";
+    document.getElementById("input-gviz-jobtypes").value = cfg.gvizJobTypesId || "";
+    document.getElementById("input-gviz-upah").value = cfg.gvizUpahId || "";
+    document.getElementById("input-gviz-tab").value = cfg.gvizTab || "Sheet1";
+
+    setModalMode(cfg.mode === "demo" && !isLocalHost() ? "apps-script" : cfg.mode);
+    document.getElementById("source-modal").classList.remove("hidden");
+    document.getElementById("source-modal-backdrop").classList.remove("hidden");
+  }
+
+  function closeSourceModal() {
+    document.getElementById("source-modal").classList.add("hidden");
+    document.getElementById("source-modal-backdrop").classList.add("hidden");
+  }
+
+  async function saveSourceSettingsFromModal() {
+    const nextCfg = {
+      mode: state.modalMode,
+      appsScriptUrl: document.getElementById("input-apps-script-url").value.trim(),
+      appsScriptKey: document.getElementById("input-apps-script-key").value.trim(),
+      gvizEntriesId: extractSheetId(document.getElementById("input-gviz-entries").value),
+      gvizJobTypesId: extractSheetId(document.getElementById("input-gviz-jobtypes").value),
+      gvizUpahId: extractSheetId(document.getElementById("input-gviz-upah").value),
+      gvizTab: document.getElementById("input-gviz-tab").value.trim() || "Sheet1",
+      pollIntervalSeconds: state.pollIntervalSeconds
+    };
+
+    if (nextCfg.mode === "apps-script" && !nextCfg.appsScriptUrl) {
+      showToast("Please paste your Google Apps Script Web App URL.");
+      return;
+    }
+    if (nextCfg.mode === "gviz" && (!nextCfg.gvizEntriesId || !nextCfg.gvizJobTypesId || !nextCfg.gvizUpahId)) {
+      showToast("Please enter all 3 Google Sheet URLs or IDs.");
+      return;
+    }
+
+    state.sourceConfig = nextCfg;
+    state.version = 0;
+    state.lastHash = "";
+    state.error = null;
+    saveSourceConfig(nextCfg);
+    closeSourceModal();
+
+    state.status = "syncing";
+    updateSyncIndicator();
+    await fetchLiveSnapshot(true);
+    scheduleClientPolling();
   }
 
   // ==================== EXPORT HANDLERS ====================
@@ -1673,16 +2043,46 @@
 
     document.getElementById("btn-refresh").addEventListener("click", triggerManualRefresh);
     document.getElementById("btn-print").addEventListener("click", () => window.print());
+    document.getElementById("btn-source").addEventListener("click", openSourceModal);
+    document.getElementById("btn-banner-connect").addEventListener("click", openSourceModal);
+    document.getElementById("source-modal-close").addEventListener("click", closeSourceModal);
+    document.getElementById("source-btn-cancel").addEventListener("click", closeSourceModal);
+    document.getElementById("source-modal-backdrop").addEventListener("click", closeSourceModal);
+    document.getElementById("source-btn-save").addEventListener("click", saveSourceSettingsFromModal);
+    document.getElementById("source-btn-reset").addEventListener("click", async () => {
+      try { localStorage.removeItem(STORAGE_KEY); } catch { }
+      state.sourceConfig = loadSourceConfig();
+      state.version = 0;
+      state.lastHash = "";
+      closeSourceModal();
+      showToast("Saved data source cleared.");
+      await fetchLiveSnapshot(false);
+      scheduleClientPolling();
+    });
+    document.getElementById("source-mode-tabs").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-mode]");
+      if (btn) setModalMode(btn.getAttribute("data-mode"));
+    });
 
-    document.getElementById("poll-select").addEventListener("change", async (ev) => {
+    const pollSel = document.getElementById("poll-select");
+    pollSel.value = String(state.pollIntervalSeconds);
+    pollSel.addEventListener("change", async (ev) => {
       const sec = parseInt(ev.target.value, 10);
       state.pollIntervalSeconds = sec;
+      state.sourceConfig.pollIntervalSeconds = sec;
+      saveSourceConfig(state.sourceConfig);
       updateSyncIndicator();
-      try {
-        await fetch(`/api/config?pollIntervalSeconds=${sec}`, { method: "POST" });
+
+      if (state.sourceConfig.mode === "local") {
+        try {
+          await fetch(`/api/config?pollIntervalSeconds=${sec}`, { method: "POST" });
+          showToast(sec === 0 ? "Auto-sync paused." : `Auto-sync set to every ${sec}s.`);
+        } catch (e) {
+          showToast("Could not update auto-sync interval.");
+        }
+      } else {
+        scheduleClientPolling();
         showToast(sec === 0 ? "Auto-sync paused." : `Auto-sync set to every ${sec}s.`);
-      } catch (e) {
-        showToast("Could not update auto-sync interval.");
       }
     });
 
@@ -1710,7 +2110,10 @@
     document.getElementById("drawer-close").addEventListener("click", closeDrawer);
     document.getElementById("drawer-backdrop").addEventListener("click", closeDrawer);
     document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") closeDrawer();
+      if (ev.key === "Escape") {
+        closeDrawer();
+        closeSourceModal();
+      }
     });
 
     bindExports();

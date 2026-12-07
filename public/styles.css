@@ -186,6 +186,11 @@ code {
   animation: none;
 }
 
+.live-pill.is-demo .live-dot {
+  background: #38bdf8;
+  animation: none;
+}
+
 .live-meta {
   color: #9bb8ab;
   font-weight: 400;
@@ -516,6 +521,27 @@ code {
   border-color: var(--brand);
   background: var(--surface-elevated);
   box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+}
+
+/* Demo Banner */
+.demo-banner {
+  max-width: 1420px;
+  margin: 14px auto 0;
+  padding: 11px 18px;
+  border-radius: var(--radius-sm);
+  background: rgba(56, 189, 248, 0.11);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  color: #bae6fd;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.demo-banner strong {
+  color: #38bdf8;
 }
 
 /* Error Banner */
@@ -1200,6 +1226,149 @@ tr.worker-detail-row td {
   color: var(--text-muted);
 }
 
+/* Data Source Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 12, 0.76);
+  backdrop-filter: blur(4px);
+  z-index: 130;
+}
+
+.modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(600px, 94vw);
+  max-height: 90vh;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  z-index: 140;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-head {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modal-head h3 {
+  margin: 2px 0 0;
+  font-size: 18px;
+  color: #f8fafc;
+}
+
+.modal-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+}
+
+.modal-foot {
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  background: #0d141b;
+  padding: 4px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+@media (max-width: 600px) {
+  .mode-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.mode-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s ease;
+}
+
+.mode-tab:hover {
+  color: var(--text);
+}
+
+.mode-tab.is-active {
+  background: var(--surface-elevated);
+  border-color: var(--brand-border);
+  color: var(--brand);
+}
+
+.helper-box {
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(52, 211, 153, 0.08);
+  border: 1px solid rgba(52, 211, 153, 0.24);
+  color: #cfe9dd;
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin-bottom: 14px;
+}
+
+.helper-box.helper-warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: #fde68a;
+}
+
+.field-group {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.field-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
+.field-input {
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: #0d141b;
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.field-input:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+}
+
 /* Print Styles — clean ink-friendly light rendering when printing */
 @media print {
   :root {
@@ -1216,7 +1385,7 @@ tr.worker-detail-row td {
     --in: #047857;
     --out: #be123c;
   }
-  .topbar, .filterbar, .section-actions, .toast-container, .drawer-backdrop, .drawer, .segmented {
+  .topbar, .filterbar, .section-actions, .toast-container, .drawer-backdrop, .drawer, .segmented, .demo-banner, .modal-backdrop, .modal {
     display: none !important;
   }
   html, body {
